@@ -77,7 +77,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 private enum class Page(val title: String) {
-    DASHBOARD("Home"), UNIVERSE("Stocks"), FAVOURITES("My 40"), REVERSAL("Reversal"), COMMODITIES("MCX"), WATCH("Watch"), SETTINGS("Settings")
+    DASHBOARD("Home"), UNIVERSE("Stocks"), FAVOURITES("My 40"), REVERSAL("Reversal"), COMMODITIES("MCX"), WATCH("Watch"), BREAKOUTS("Breakouts"), SETTINGS("Settings")
 }
 
 class MainActivity : ComponentActivity() {
@@ -480,7 +480,7 @@ private fun PaperScannerApp() {
         },
         bottomBar = {
             NavigationBar {
-                Page.entries.forEach { item ->
+                Page.entries.filter { it != Page.BREAKOUTS }.forEach { item ->
                     NavigationBarItem(
                         selected = page == item,
                         onClick = { page = item },
@@ -491,6 +491,7 @@ private fun PaperScannerApp() {
                             Page.REVERSAL->R.drawable.ic_paper_signal
                             Page.COMMODITIES->android.R.drawable.ic_menu_compass
                             Page.WATCH->android.R.drawable.ic_menu_my_calendar
+                            Page.BREAKOUTS->android.R.drawable.ic_menu_gallery
                             Page.SETTINGS->android.R.drawable.ic_menu_manage
                         }),contentDescription=null,modifier=Modifier.height(20.dp).width(20.dp)) },
                         label = { Text(if(item==Page.REVERSAL) "Signals" else item.title,maxLines=1,fontSize=11.sp) }
@@ -681,7 +682,14 @@ private fun PaperScannerApp() {
                     }
                 }
             }
-            Page.REVERSAL -> ReversalPage(reversalSnapshot,livePrices,Modifier.padding(inset))
+            Page.BREAKOUTS -> BreakoutPages(
+                stocks.filter { it.symbol in favourites && it.instrumentKey.startsWith("NSE_EQ|") },
+                tokenStore.read(), sharedFeed, Modifier.padding(inset)
+            )
+            Page.REVERSAL -> Column(Modifier.padding(inset)) {
+                TextButton(onClick = { page = Page.BREAKOUTS }) { Text("Breakout & intraday pages →") }
+                ReversalPage(reversalSnapshot,livePrices,Modifier.weight(1f))
+            }
             Page.COMMODITIES -> CommodityPage(commoditySnapshot,livePrices,Modifier.padding(inset))
             Page.WATCH -> TomorrowWatchPage(
                 baseStocks.filter { it.instrumentKey.startsWith("NSE_EQ|") },
