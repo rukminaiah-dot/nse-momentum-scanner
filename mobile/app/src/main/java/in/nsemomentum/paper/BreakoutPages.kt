@@ -16,10 +16,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import java.time.Instant
 
-private data class BreakoutStock(val stock: Stock, val bars: List<Candle>, val error: String? = null)
 
 @Composable fun BreakoutPages(stocks: List<Stock>, token: String?, feed: CandleFeed, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -31,27 +34,42 @@ private data class BreakoutStock(val stock: Stock, val bars: List<Candle>, val e
     var updated by remember(keys, token) { mutableStateOf<Instant?>(null) }
     var clock by remember { mutableStateOf(Instant.now()) }
     var request by remember { mutableStateOf(0) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+    var status by remember(keys, token) { mutableStateOf("") }
     LaunchedEffect(Unit) { while (true) { clock = Instant.now(); kotlinx.coroutines.delay(1000) } }
     LaunchedEffect(keys, token, request) {
         if (stocks.isEmpty() || token.isNullOrBlank()) return@LaunchedEffect
         loading = true
-        rows = emptyList()
+        loadJob = currentCoroutineContext()[Job]
+        rows = stocks.map { BreakoutStock(it, emptyList(), loading = true) }
+        status = "Checking 0 / ${stocks.size} stocks"
         try {
-            val refreshed = withContext(Dispatchers.IO) {
-                CandleDatabase(context.applicationContext).use { database ->
-                    stocks.map { stock ->
-                        try {
-                            val bars = reversalHistory(feed, token, stock, Instant.now(), database.bars(stock.instrumentKey))
+            withTimeout(180_000) {
+                loadBreakoutStocks(stocks, feed, load = { shared, stock ->
+                    withContext(Dispatchers.IO) {
+                        CandleDatabase(context.applicationContext).use { database ->
+                            val bars = reversalHistory(shared, token, stock, Instant.now(), database.bars(stock.instrumentKey))
                             database.save(stock.instrumentKey, bars)
-                            BreakoutStock(stock, bars)
-                        } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (error: Exception) { BreakoutStock(stock, emptyList(), DiagnosticLog.errorCode(error)) }
+                            bars
+                        }
                     }
-                }
+                }, onRow = { result ->
+                    rows = rows.map { if (it.stock.instrumentKey == result.stock.instrumentKey) result else it }
+                    val completed = rows.count { !it.loading }
+                    status = "Checked $completed / ${stocks.size} · ${result.stock.symbol}"
+                    updated = Instant.now()
+                    DiagnosticLog.event("BREAKOUT_LOAD", result.error ?: "READY",
+                        "completed=$completed total=${stocks.size} bars=${result.bars.size}", result.stock.symbol)
+                })
             }
-            rows = refreshed
-            updated = Instant.now()
-        } finally { loading = false }
+            status = "Finished ${rows.size} stocks · ${rows.count { it.error != null }} unavailable"
+        } catch (timeout: TimeoutCancellationException) {
+            rows = rows.map { if (it.loading) it.copy(loading = false, error = "REFRESH_TIMED_OUT") else it }
+            status = "Refresh timed out after 3 minutes · completed results retained · tap Refresh to retry"
+        } finally {
+            loading = false
+            loadJob = null
+        }
     }
     Column(modifier.fillMaxSize()) {
         Text("Breakout & intraday", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(16.dp))
@@ -69,13 +87,20 @@ private data class BreakoutStock(val stock: Stock, val bars: List<Candle>, val e
                 Button(enabled = !loading && !token.isNullOrBlank() && stocks.isNotEmpty(), onClick = { request++ }) {
                     Text(if (loading) "Loading verified candles…" else "Refresh candles")
                 }
+                Text(status, style = MaterialTheme.typography.bodySmall)
+                if (loading) TextButton(onClick = {
+                    rows = rows.map { if (it.loading) it.copy(loading = false, error = "LOAD_CANCELLED") else it }
+                    status = "Refresh cancelled · completed results retained"
+                    loadJob?.cancel()
+                }) { Text("Cancel loading") }
                 updated?.let { Text("Updated ${compactTime(it)}", style = MaterialTheme.typography.labelSmall) }
                 if (token.isNullOrBlank()) Text("Save your Upstox data token in Settings to load candles.")
                 if (stocks.isEmpty()) Text("Select NSE stocks in My 40 to view these pages.")
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             items(rows, key = { it.stock.instrumentKey }) { row ->
-                val reading = if (row.error != null) BreakoutReading("UNAVAILABLE", row.error)
+                val reading = if (row.loading) BreakoutReading("LOADING", "Fetching verified candles…")
+                    else if (row.error != null) BreakoutReading("UNAVAILABLE", row.error)
                     else BreakoutIndicators.evaluate(kind, row.bars, clock)
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
