@@ -476,6 +476,8 @@ private fun PaperScannerApp() {
                     Text("NSE Momentum",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium)
                     Text("PAPER · NO ORDERS",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
                 }
+            }, actions = {
+                TextButton(onClick = { page = Page.BREAKOUTS }) { Text("Breakouts") }
             })
         },
         bottomBar = {
