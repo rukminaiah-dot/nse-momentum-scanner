@@ -29,7 +29,7 @@ class BreakoutLoaderTest {
             val job = async {
                 loadBreakoutStocks(stocks, feed(), load = { _, stock ->
                     if (stock.symbol == "SLOW") release.await()
-                    emptyList()
+                    BreakoutHistory(emptyList())
                 }, onRow = { rows += it; if (it.stock.symbol == "FAST") first.complete(Unit) })
             }
             first.await()
@@ -47,7 +47,7 @@ class BreakoutLoaderTest {
             assertNotNull(shared.session("test", date, "NSE"))
             assertNull(shared.session("test", date.minusDays(1), "NSE"))
             assertNull(shared.session("test", date.minusDays(1), "NSE"))
-            emptyList()
+            BreakoutHistory(emptyList())
         }, onRow = {})
         assertEquals(2, calls)
     }
@@ -56,7 +56,7 @@ class BreakoutLoaderTest {
         val rows = mutableListOf<BreakoutStock>()
         loadBreakoutStocks(stocks, feed(), timeoutMillis = 30, load = { _, stock ->
             if (stock.symbol == "SLOW") delay(1000)
-            emptyList()
+            BreakoutHistory(emptyList())
         }, onRow = { rows += it })
         assertNull(rows.single { it.stock.symbol == "FAST" }.error)
         assertEquals("STOCK_LOAD_TIMED_OUT", rows.single { it.stock.symbol == "SLOW" }.error)
@@ -67,7 +67,7 @@ class BreakoutLoaderTest {
         withTimeoutOrNull(30) {
             loadBreakoutStocks(stocks, feed(), timeoutMillis = 1000, load = { _, _ ->
                 delay(1000)
-                emptyList()
+                BreakoutHistory(emptyList())
             }, onRow = { rows += it })
         }
         assertTrue(rows.isEmpty())
@@ -77,7 +77,7 @@ class BreakoutLoaderTest {
         val rows = mutableListOf<BreakoutStock>()
         loadBreakoutStocks(stocks, feed(), load = { _, stock ->
             if (stock.symbol == "SLOW") throw java.io.IOException("UPSTOX_AUTH_REQUIRED")
-            emptyList()
+            BreakoutHistory(emptyList())
         }, onRow = { rows += it })
         assertEquals("UPSTOX_AUTH_REQUIRED", rows.single { it.stock.symbol == "SLOW" }.error)
         assertNull(rows.single { it.stock.symbol == "FAST" }.error)

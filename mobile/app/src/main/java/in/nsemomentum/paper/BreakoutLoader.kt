@@ -15,7 +15,8 @@ internal data class BreakoutStock(
     val stock: Stock,
     val bars: List<Candle>,
     val error: String? = null,
-    val loading: Boolean = false
+    val loading: Boolean = false,
+    val historyNote: String? = null
 )
 
 /** One refresh shares verified calendar replies, including closed days, across stocks. */
@@ -23,7 +24,7 @@ internal suspend fun loadBreakoutStocks(
     stocks: List<Stock>,
     feed: CandleFeed,
     timeoutMillis: Long = 60_000,
-    load: suspend (CandleFeed, Stock) -> List<Candle>,
+    load: suspend (CandleFeed, Stock) -> BreakoutHistory,
     onRow: suspend (BreakoutStock) -> Unit
 ) = coroutineScope {
     val calendars = mutableMapOf<Pair<LocalDate, String>, MarketSession?>()
@@ -43,7 +44,7 @@ internal suspend fun loadBreakoutStocks(
                 val row = try {
                     val bars = withTimeoutOrNull(timeoutMillis) { load(shared, stock) }
                     if (bars == null) BreakoutStock(stock, emptyList(), "STOCK_LOAD_TIMED_OUT")
-                    else BreakoutStock(stock, bars)
+                    else BreakoutStock(stock, bars.bars, historyNote = bars.note)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {

@@ -48,9 +48,9 @@ import java.time.Instant
                 loadBreakoutStocks(stocks, feed, load = { shared, stock ->
                     withContext(Dispatchers.IO) {
                         CandleDatabase(context.applicationContext).use { database ->
-                            val bars = reversalHistory(shared, token, stock, Instant.now(), database.bars(stock.instrumentKey))
-                            database.save(stock.instrumentKey, bars)
-                            bars
+                            val history = breakoutHistory(shared, token, stock, Instant.now(), database.bars(stock.instrumentKey))
+                            database.save(stock.instrumentKey, history.bars)
+                            history
                         }
                     }
                 }, onRow = { result ->
@@ -107,6 +107,8 @@ import java.time.Instant
                         Text(row.stock.symbol, style = MaterialTheme.typography.titleMedium)
                         Text(reading.signal, color = when (reading.signal) { "BULLISH" -> Color(0xFF008C69); "BEARISH" -> Color(0xFFD04E5A); else -> MaterialTheme.colorScheme.onSurfaceVariant })
                         Text(reading.reason, style = MaterialTheme.typography.bodySmall)
+                        row.historyNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        if (row.bars.isNotEmpty()) Text("Verified recent candles · ${row.bars.size}", style = MaterialTheme.typography.labelSmall)
                         if (row.bars.isNotEmpty()) {
                             BreakoutChart(row.bars.takeLast(40), reading)
                             Text("Close ${compactPrice(row.bars.last().close)} · ${compactTime(row.bars.last().timestamp.plusSeconds(900))}", style = MaterialTheme.typography.labelSmall)
